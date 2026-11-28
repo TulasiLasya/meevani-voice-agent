@@ -1,0 +1,13 @@
+services:
+  meevani:
+    build: .
+    ports:
+      - "3000:3000"
+    dns:
+      - 8.8.8.8
+      - 1.1.1.1
+    environment:
+      - PORT=3000
+      - SARVAM_API_KEY=${SARVAM_API_KEY:-}
+      - NODE_OPTIONS=--dns-result-order=ipv4first
+    restart: unless-stopped
