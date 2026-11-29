@@ -2,153 +2,139 @@
   "services": [
     {
       "id": "aadhaar_address",
-      "keywords": [
-        "aadhaar",
-        "aadhar",
-        "address",
-        "current bill",
-        "electricity",
-        "hof",
-        "చిరునామా",
-        "ఆధార్"
-      ],
       "title": "Aadhaar Address Update",
-      "counter": "Aadhaar Seva Kendra",
-      "fee": "₹75",
-      "spoken_te": "ఆధార్ అడ్రస్ మార్చుకోవడానికి తప్పనిసరిగా ఒరిజినల్ డాక్యుమెంట్లు మాత్రమే తీసుకురండి. జిరాక్స్ కాపీలు చెల్లవు. కరెంట్ బిల్లు, వాటర్ బిల్లు, లేదా బ్యాంక్ స్టేట్‌మెంట్ అయితే, అవి గత మూడు నెలల లోపువి అయి ఉండాలి. మీ పేరు మీద అడ్రస్ ప్రూఫ్ లేకపోతే, మీ కుటుంబ పెద్ద ఇచ్చే హెడ్ ఆఫ్ ఫ్యామిలీ సెల్ఫ్ డిక్లరేషన్ ఫారం తీసుకురండి. అధికారిక ఫీజు డెబ్భై ఐదు రూపాయలు మాత్రమే. ఓటీపీ కోసం మీ ఫోన్ తెచ్చుకోండి, అలాగే పని అయ్యాక కౌంటర్‌లో యూ ఆర్ ఎన్ స్లిప్ తీసుకోవడం మర్చిపోకండి.",
+      "counter": "Aadhaar Seva Kendra / Grama Sachivalayam / MeeSeva",
+      "fee": "₹75 (Official UIDAI Fee)",
       "badges": [
         {
           "type": "green",
-          "text": "Originals Only (Scanned & Returned; No Xerox)"
+          "text": "Originals Mandatory (Scanned & Returned; Xerox Not Accepted)"
         },
         {
           "type": "orange",
-          "text": "Utility Bill / Bank Statement < 90 Days Old"
-        },
-        {
-          "type": "orange",
-          "text": "No Proof in Your Name? Use HoF Self-Declaration + Relationship Proof"
+          "text": "Electricity / Water / Gas / Bank Bills Must Be Under 3 Months Old"
         },
         {
           "type": "blue",
-          "text": "Official Fee: ₹75 + Active Phone for OTP (Collect URN Slip)"
+          "text": "No Proof in Own Name? Use Head of Family (HoF) or UIDAI Standard Certificate"
+        },
+        {
+          "type": "amber",
+          "text": "Driving Licence & PAN Card Are NOT Accepted as Address Proof"
         }
       ],
       "acceptable_proofs": [
-        "Indian Passport or Voter ID (e-EPIC)",
-        "Ration Card / PDS Photo Card",
-        "Bank / Post Office Passbook (with photo, official seal & signature)",
-        "Electricity, Water, or Gas Bill (< 3 months old)"
-      ]
+        "Electricity, Water, Gas, or Landline Bill (under 3 months old, in applicant's name)",
+        "Bank / Post Office Passbook or Statement (under 3 months old, stamped & signed)",
+        "Valid Indian Passport, Voter ID (EPIC), or Ration / Rice Card",
+        "Registered Rent / Lease Agreement",
+        "Head of Family (HoF) Relationship Proof OR UIDAI Standard Certificate (Gazetted Officer / Tahsildar / Village Panchayat Head)"
+      ],
+      "spoken_te": "ఆధార్ అడ్రస్ మార్చుకోవడానికి తప్పనిసరిగా ఒరిజినల్ డాక్యుమెంట్లు మాత్రమే తీసుకురండి, జిరాక్స్ కాపీలు చెల్లవు. మూడు నెలల లోపు ఉన్న కరెంట్ బిల్లు, వాటర్ బిల్లు, బ్యాంక్ పాస్‌బుక్, పాస్‌పోర్ట్, ఓటర్ ఐడీ లేదా రేషన్ కార్డు చూపించవచ్చు. మీ పేరు మీద బిల్లు లేకపోతే హెడ్ ఆఫ్ ఫ్యామిలీ లేదా యూఐడీఏఐ స్టాండర్డ్ సర్టిఫికెట్ వాడవచ్చు. అధికారిక ఫీజు డెబ్భై ఐదు రూపాయలు మాత్రమే."
     },
     {
       "id": "income_cert",
-      "keywords": [
-        "income",
-        "scholarship",
-        "reimbursement",
-        "salary",
-        "ఆదాయం",
-        "ఆదాయ"
-      ],
       "title": "Income Certificate",
-      "counter": "MeeSeva / Grama Sachivalayam (Digital Assistant & VRO)",
-      "fee": "₹35–₹45",
-      "spoken_te": "ఇన్కమ్ సర్టిఫికెట్ కోసం, నింపిన మీసేవ అప్లికేషన్ ఫారం, ఆధార్ కార్డు, రేషన్ కార్డు, మరియు ఒక పాస్‌పోర్ట్ సైజు ఫోటో తీసుకురండి. ఉద్యోగం చేసేవారు శాలరీ స్లిప్ లేదా ఇన్కమ్ టాక్స్ రిటర్న్ తెచ్చుకోవాలి. లేకపోతే, పది రూపాయల స్టాంప్ పేపర్ మీద సెల్ఫ్ డిక్లరేషన్ ఇవ్వాలి. ఒక ముఖ్యమైన విషయం: విద్యార్థులు స్కాలర్‌షిప్ కోసం అప్లై చేస్తే, ఈ సర్టిఫికెట్ తల్లిదండ్రుల పేరు మీద మాత్రమే వస్తుంది. అధికారిక ఫీజు ముప్పై ఐదు నుండి నలభై ఐదు రూపాయలు. ఇది ఏడు రోజుల్లో సిద్ధమవుతుంది.",
+      "counter": "Grama / Ward Sachivalayam (AP) or MeeSeva Centre (TS)",
+      "fee": "₹35–₹45 (7–10 Working Days)",
       "badges": [
         {
           "type": "green",
-          "text": "Filled MeeSeva Form + ID/Address Proof + Photo"
-        },
-        {
-          "type": "orange",
-          "text": "Students: Issued in Parent's Name (as Dependent)"
-        },
-        {
-          "type": "orange",
-          "text": "No Salary Slip? Bring ₹10 Stamp Paper Self-Declaration"
+          "text": "For Students / Scholarships: Issued in Parent's or Guardian's Name"
         },
         {
           "type": "blue",
-          "text": "Official Fee: ₹35–₹45 (Valid 1 Year, ~7 Days Processing)"
+          "text": "SLA: 7 to 10 Working Days After VRO / Tahsildar Verification"
+        },
+        {
+          "type": "orange",
+          "text": "No Salary Slip? Attach Self-Declaration / Affidavit or Adangal (Farming)"
         }
       ],
       "acceptable_proofs": [
-        "Aadhaar Card + Ration / Rice Card or Voter ID",
-        "Salary Slip / IT Return OR ₹10 Non-Judicial Stamp Paper Self-Declaration",
-        "Passport-size Photograph"
-      ]
+        "Filled Income Certificate Application Form (with ₹2 court fee stamp in Telangana)",
+        "Aadhaar Card & Ration / Rice Card (or Voter ID)",
+        "Latest Salary Slip / Pay Slip, Form 16, or IT Return (for salaried / taxpayers)",
+        "Self-Declaration / ₹10 Non-Judicial Affidavit or Adangal (for self-employed / farmers)",
+        "Student ID or College Bonafide (if applying for scholarship / fee reimbursement)"
+      ],
+      "spoken_te": "ఇన్కమ్ సర్టిఫికెట్ కోసం దరఖాస్తు ఫారంతో పాటు ఆధార్ కార్డు, రేషన్ లేదా రైస్ కార్డు తీసుకురండి. ఉద్యోగులైతే శాలరీ స్లిప్, లేకపోతే సెల్ఫ్ డిక్లరేషన్ లేదా వ్యవసాయ భూమికి అడంగల్ జత చేయాలి. విద్యార్థులకు స్కాలర్‌షిప్ కోసం తల్లిదండ్రుల పేరు మీద సర్టిఫికెట్ ఇస్తారు. అధికారిక ఫీజు ముప్పై ఐదు నుండి నలభై ఐదు రూపాయలు, ఏడు నుండి పది పని రోజుల్లో జారీ అవుతుంది."
     },
     {
       "id": "caste_cert",
-      "keywords": ["caste", "tc", "nativity", "study", "ssc", "కులం", "కుల"],
       "title": "Integrated Caste Certificate (Caste, Nativity & DOB)",
-      "counter": "MeeSeva / Grama Sachivalayam (VRO Verification)",
-      "fee": "₹35–₹45",
-      "spoken_te": "ఇంటిగ్రేటెడ్ క్యాస్ట్ సర్టిఫికెట్ కోసం, మీ తండ్రి వైపు కుటుంబ సభ్యుల పాత కుల ధృవీకరణ పత్రం తప్పనిసరిగా తీసుకురండి. కేవలం తల్లి వైపు కుల పత్రం చెల్లదు. దీనితో పాటు, పుట్టిన తేదీ కోసం స్కూల్ టీసీ లేదా పదో తరగతి మార్కుల మెమో, మరియు నేటివిటీ కోసం ఒకటి నుండి పదో తరగతి స్టడీ సర్టిఫికెట్లు ఒరిజినల్ తీసుకురండి. అధికారిక ఫీజు ముప్పై ఐదు నుండి నలభై ఐదు రూపాయలు మాత్రమే.",
+      "counter": "Grama / Ward Sachivalayam (AP) or MeeSeva Centre (TS) — VRO / MRO",
+      "fee": "₹35–₹45 (7–30 Working Days)",
       "badges": [
         {
           "type": "green",
-          "text": "Father / Paternal Family Caste Certificate"
+          "text": "Father's / Paternal Family Caste Certificate Required"
         },
         {
-          "type": "green",
-          "text": "1st–10th Study Certificates + SSC Memo / School TC"
+          "type": "orange",
+          "text": "Mother's Side Caste Proof Alone Is Generally Not Accepted"
         },
-        { "type": "orange", "text": "Maternal-Only Caste Proof is Rejected" },
-        { "type": "blue", "text": "Official Fee: ₹35–₹45" }
+        {
+          "type": "blue",
+          "text": "10th SSC Memo or School TC Works for DOB; Extra Study / Birth Cert Only If VRO Asks"
+        }
       ],
       "acceptable_proofs": [
-        "Filled Application Form + Ration Card / Voter ID / Aadhaar",
-        "Previously Issued Family Caste Certificate (Paternal Side)",
-        "SSC Marks Memo / School TC / Gram Panchayat DOB Extract",
-        "1st to 10th Class Study Certificates (for Nativity)"
-      ]
+        "Father's or Paternal Family Member's Previously Issued Caste Certificate",
+        "10th SSC Marks Memo or School TC (for Date of Birth & caste entry)",
+        "Aadhaar Card & Ration / Rice Card",
+        "Municipal / Gram Panchayat Birth Certificate or Study Certificate (only if VRO asks for extra Nativity proof)"
+      ],
+      "spoken_te": "ఇంటిగ్రేటెడ్ క్యాస్ట్ సర్టిఫికెట్ కోసం మీ తండ్రి వైపు కుటుంబ సభ్యుల పాత కుల ధృవీకరణ పత్రం, పదో తరగతి మార్కుల మెమో లేదా స్కూల్ టీసీ, ఆధార్ కార్డు మరియు రేషన్ కార్డు ఒరిజినల్ తీసుకురండి. నేటివిటీ కోసం వీఆర్వో అడిగితేనే బర్త్ లేదా స్టడీ సర్టిఫికెట్ అవసరం అవుతుంది. అధికారిక ఫీజు ముప్పై ఐదు నుండి నలభై ఐదు రూపాయలు, ఏడు నుండి ముప్పై పని రోజుల్లో వస్తుంది."
     },
     {
       "id": "ration_add",
-      "keywords": [
-        "ration",
-        "rice card",
-        "member",
-        "add",
-        "రేషన్",
-        "రైస్ కార్డు"
-      ],
-      "title": "Rice / Ration Card Member Addition",
-      "counter": "Grama / Ward Sachivalayam (Digital Assistant)",
-      "fee": "Free / Nominal Print Fee",
-      "spoken_te": "రైస్ కార్డులో కొత్త సభ్యుని పేరు చేర్చడానికి, పాత రైస్ కార్డు మరియు కొత్త సభ్యుని ఆధార్ కార్డు తీసుకురండి. పిల్లల పేరు చేర్చడానికి ఒరిజినల్ బర్త్ సర్టిఫికెట్, లేదా భార్య పేరు చేర్చడానికి ఒరిజినల్ మ్యారేజ్ సర్టిఫికెట్ తప్పనిసరి. కౌంటర్‌లో కుటుంబ పెద్ద వేలిముద్ర లేదా ఓటీపీ అవసరం అవుతుంది. దీనికి ప్రభుత్వం ఎలాంటి ఫీజు వసూలు చేయదు.",
+      "title": "Ration / Rice Card Member Addition",
+      "counter": "Grama / Ward Sachivalayam (AP) or MeeSeva Centre (TS) — Civil Supplies",
+      "fee": "₹24 (AP) / ₹45 (TS) — 15 to 30 Working Days",
       "badges": [
-        { "type": "green", "text": "Original Birth or Marriage Certificate" },
         {
           "type": "orange",
-          "text": "Head of Family Biometric / OTP Mandatory"
+          "text": "New Member Must NOT Be Active on Another Ration / Rice Card"
         },
-        { "type": "blue", "text": "Fee: Free (Nominal Print Charge Only)" }
+        {
+          "type": "green",
+          "text": "Aadhaar Biometric eKYC Mandatory (Except Newborns)"
+        },
+        {
+          "type": "blue",
+          "text": "Spouse Addition Requires Marriage Proof & Deletion From Parents' Card First"
+        }
       ],
       "acceptable_proofs": [
-        "Existing Rice / Ration Card",
-        "Original Birth Certificate (for child) or Marriage Certificate (for spouse)",
-        "Aadhaar Card of the New Member & Head of Family"
-      ]
+        "Existing Rice Card / Food Security (Ration) Card",
+        "Aadhaar Card of Head of Family & New Member (with linked mobile number)",
+        "Birth Certificate (for adding a newborn / child)",
+        "Marriage Certificate + Surrender / Deletion Proof from Parents' Card (for adding spouse)"
+      ],
+      "spoken_te": "రైస్ కార్డు లేదా రేషన్ కార్డులో కొత్త సభ్యుని పేరు చేర్చడానికి పాత కార్డు, కుటుంబ పెద్ద మరియు కొత్త సభ్యుని ఆధార్ కార్డు తీసుకురండి. పిల్లల పేరు అయితే బర్త్ సర్టిఫికెట్, భార్య పేరు అయితే మ్యారేజ్ సర్టిఫికెట్ మరియు పుట్టింటి కార్డు నుండి పేరు తొలగించిన రుజువు తప్పనిసరి. అధికారిక ఫీజు ఆంధ్రప్రదేశ్‌లో ఇరవై నాలుగు రూపాయలు, తెలంగాణలో నలభై ఐదు రూపాయలు, పదిహేను నుండి ముప్పై పని రోజుల్లో అప్డేట్ అవుతుంది."
     }
   ],
   "escalation": {
     "id": "officer_escalation",
     "title": "Consult Helpdesk Officer / VRO",
-    "counter": "Helpdesk Officer / VRO Desk Inside",
-    "fee": "Verify at Desk",
-    "spoken_te": "మీరు అడిగిన సేవకు ప్రత్యేక నియమాలు ఉన్నాయి. దయచేసి లోపల ఉన్న హెల్ప్‌డెస్క్ ఆఫీసర్ లేదా వీఆర్వో గారిని నేరుగా కలవండి. మీ దగ్గర ఉన్న అన్ని ఒరిజినల్ డాక్యుమెంట్లు వెంట తీసుకెళ్లండి. ఆధార్ ఫీజు విషయంలో ఏదైనా ఫిర్యాదు ఉంటే, ఒకటి తొమ్మిది నాలుగు ఏడు నంబర్‌కు కాల్ చేయండి.",
+    "counter": "Grama Sachivalayam Helpdesk / MRO Office",
+    "fee": "Varies by Department",
     "badges": [
       {
         "type": "amber",
-        "text": "Special Case — Speak to Helpdesk Officer / VRO Inside"
+        "text": "Requires In-Person Verification by VRO / Helpdesk Officer"
       },
-      { "type": "blue", "text": "UIDAI Fee Complaints Helpline: 1947" }
+      {
+        "type": "blue",
+        "text": "Carry Original Aadhaar, Ration / Rice Card & Supporting Records"
+      }
     ],
     "acceptable_proofs": [
-      "Carry all available original identity and family records to the VRO / Helpdesk Officer"
-    ]
+      "Original Aadhaar Card",
+      "Ration / Rice Card",
+      "Any Existing Certificates or Receipts Related to Your Request"
+    ],
+    "spoken_te": "మీరు అడిగిన సేవకు ప్రత్యేక నియమాలు మరియు అధికారి పరిశీలన అవసరం. దయచేసి మీ ఒరిజినల్ ఆధార్ కార్డు మరియు సంబంధిత పత్రాలతో లోపల ఉన్న హెల్ప్‌డెస్క్ ఆఫీసర్ లేదా వీఆర్వో గారిని నేరుగా కలవండి."
   }
 }
