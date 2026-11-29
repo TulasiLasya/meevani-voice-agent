@@ -290,7 +290,13 @@ app.get("/api/service/:id", (req, res) => {
 
 app.post("/api/voice", upload.single("audio"), async (req, res) => {
   const apiKey = process.env.SARVAM_API_KEY?.trim();
-
+  const mimeType = req.file.mimetype || "audio/webm";
+  const ext =
+    mimeType.includes("mp4") || mimeType.includes("m4a")
+      ? "m4a"
+      : mimeType.includes("ogg")
+        ? "ogg"
+        : "webm";
   if (!apiKey) {
     return res.json({
       keyMissing: true,

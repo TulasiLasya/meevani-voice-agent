@@ -33,6 +33,7 @@ export default function App() {
   const audioRef = useRef(null);
   const streamRef = useRef(null);
   const audioCtxRef = useRef(null);
+  const sourceRef = useRef(null);
   const rafRef = useRef(null);
 
   useEffect(() => {
@@ -51,6 +52,16 @@ export default function App() {
     });
   }
 
+  // Reuse one persistent Audio element so iOS Safari keeps autoplay unlocked across turns
+  function getPlayer() {
+    if (!audioRef.current) {
+      const player = new Audio();
+      player.playsInline = true;
+      audioRef.current = player;
+    }
+    return audioRef.current;
+  }
+
   function recordService(svc) {
     if (!svc || !svc.id) return;
     setDiscussedServices((prev) =>
@@ -58,27 +69,43 @@ export default function App() {
     );
   }
 
-  function cleanupAudioAndMic() {
+  function stopMicStream() {
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
       rafRef.current = null;
     }
-    if (audioCtxRef.current) {
-      audioCtxRef.current.close().catch(() => {});
-      audioCtxRef.current = null;
+    if (sourceRef.current) {
+      try {
+        sourceRef.current.disconnect();
+      } catch {
+        // Ignore already-disconnected node
+      }
+      sourceRef.current = null;
     }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
+  }
+
+  function cleanupAudioAndMic() {
     if (recorderRef.current && recorderRef.current.state === "recording") {
       recorderRef.current.onstop = null;
       recorderRef.current.stop();
     }
     recorderRef.current = null;
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
+
+    stopMicStream();
+
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
     }
+
     if (audioRef.current) {
+      audioRef.current.onended = null;
+      audioRef.current.onerror = null;
       audioRef.current.pause();
-      audioRef.current = null;
     }
   }
 
@@ -93,6 +120,16 @@ export default function App() {
     if (!keyConfigured) {
       setNotice(
         "Live conversation requires SARVAM_API_KEY. Use the sample queries or cards below.",
+      );
+      return;
+    }
+
+    if (
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setNotice(
+        "Voice recording isn't supported in this browser. Open in Chrome or Safari, or tap a card below.",
       );
       return;
     }
@@ -115,15 +152,26 @@ export default function App() {
     setNotice("");
     setStatus("GREETING");
 
-    const greeting = new Audio("/audio/greeting.mp3");
-    audioRef.current = greeting;
-    greeting.onended = () => {
+    // Create and unlock AudioContext directly inside the user tap (required on iOS Safari)
+    const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+    if (AudioContextClass) {
+      audioCtxRef.current = new AudioContextClass();
+      if (audioCtxRef.current.state === "suspended") {
+        audioCtxRef.current.resume().catch(() => {});
+      }
+    }
+
+    // Play greeting on the persistent player to unlock audio playback for all follow-up turns
+    const player = getPlayer();
+    player.src = "/audio/greeting.mp3";
+    player.currentTime = 0;
+    player.onended = () => {
       if (activeRef.current) startListening();
     };
-    greeting.onerror = () => {
+    player.onerror = () => {
       if (activeRef.current) startListening();
     };
-    greeting.play().catch(() => {
+    player.play().catch(() => {
       if (activeRef.current) startListening();
     });
   }
@@ -131,16 +179,36 @@ export default function App() {
   async function startListening() {
     if (!activeRef.current) return;
 
+    if (
+      !navigator.mediaDevices?.getUserMedia ||
+      typeof MediaRecorder === "undefined"
+    ) {
+      setNotice(
+        "Voice recording isn't supported in this browser. Open in Chrome or Safari, or tap a card below.",
+      );
+      endConversation();
+      return;
+    }
+
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      if (!activeRef.current) {
+        stream.getTracks().forEach((t) => t.stop());
+        return;
+      }
       streamRef.current = stream;
 
       const preferredMime = [
         "audio/webm;codecs=opus",
         "audio/webm",
+        "audio/mp4",
         "audio/ogg;codecs=opus",
         "audio/ogg",
-      ].find((type) => MediaRecorder.isTypeSupported(type));
+      ].find(
+        (type) =>
+          typeof MediaRecorder.isTypeSupported === "function" &&
+          MediaRecorder.isTypeSupported(type),
+      );
 
       const recorder = preferredMime
         ? new MediaRecorder(stream, { mimeType: preferredMime })
@@ -151,23 +219,36 @@ export default function App() {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
 
-      // Auto-silence detection (~1.8s pause after speaking)
+      // Reuse unlocked AudioContext for auto-silence detection (~1.8s pause after speaking)
       const AudioContextClass =
         window.AudioContext || window.webkitAudioContext;
-      const audioCtx = new AudioContextClass();
-      audioCtxRef.current = audioCtx;
-      const source = audioCtx.createMediaStreamSource(stream);
-      const analyser = audioCtx.createAnalyser();
-      analyser.fftSize = 1024;
-      source.connect(analyser);
+      if (!audioCtxRef.current && AudioContextClass) {
+        audioCtxRef.current = new AudioContextClass();
+      }
+      const audioCtx = audioCtxRef.current;
+      if (audioCtx && audioCtx.state === "suspended") {
+        await audioCtx.resume().catch(() => {});
+      }
 
-      const dataArray = new Uint8Array(analyser.fftSize);
+      let analyser = null;
+      let dataArray = null;
+      if (audioCtx) {
+        const source = audioCtx.createMediaStreamSource(stream);
+        analyser = audioCtx.createAnalyser();
+        analyser.fftSize = 1024;
+        source.connect(analyser);
+        sourceRef.current = source;
+        dataArray = new Uint8Array(analyser.fftSize);
+      }
+
       let hasSpoken = false;
       let silenceStart = null;
       const startedAt = Date.now();
 
       function detectSilence() {
-        if (!activeRef.current || recorder.state !== "recording") return;
+        if (!activeRef.current || recorder.state !== "recording" || !analyser) {
+          return;
+        }
 
         analyser.getByteTimeDomainData(dataArray);
         let sum = 0;
@@ -198,17 +279,17 @@ export default function App() {
       }
 
       recorder.onstop = async () => {
-        if (rafRef.current) cancelAnimationFrame(rafRef.current);
-        if (audioCtxRef.current) audioCtxRef.current.close().catch(() => {});
-        if (streamRef.current) {
-          streamRef.current.getTracks().forEach((t) => t.stop());
-          streamRef.current = null;
-        }
+        // Release mic and analyser node, but keep audioCtxRef open for the next turn
+        stopMicStream();
 
         if (!activeRef.current) return;
 
         const actualType = recorder.mimeType || preferredMime || "audio/webm";
-        const ext = actualType.includes("ogg") ? "ogg" : "webm";
+        const ext = actualType.includes("mp4")
+          ? "m4a"
+          : actualType.includes("ogg")
+            ? "ogg"
+            : "webm";
         const audioBlob = new Blob(chunksRef.current, { type: actualType });
 
         if (audioBlob.size < 1000) {
@@ -285,13 +366,12 @@ export default function App() {
 
           if (data.audioBase64) {
             setStatus("SPEAKING");
-            const audio = new Audio(
-              "data:audio/wav;base64," + data.audioBase64,
-            );
-            audioRef.current = audio;
-            audio.onended = afterSpeech;
-            audio.onerror = afterSpeech;
-            audio.play().catch(afterSpeech);
+            const player = getPlayer();
+            player.src = "data:audio/wav;base64," + data.audioBase64;
+            player.currentTime = 0;
+            player.onended = afterSpeech;
+            player.onerror = afterSpeech;
+            player.play().catch(afterSpeech);
             if (data.service) setTimeout(() => setShowBadges(true), 800);
           } else {
             if (data.service) setShowBadges(true);
@@ -306,7 +386,9 @@ export default function App() {
       recorderRef.current = recorder;
       recorder.start();
       setStatus("RECORDING");
-      rafRef.current = requestAnimationFrame(detectSilence);
+      if (analyser) {
+        rafRef.current = requestAnimationFrame(detectSilence);
+      }
     } catch {
       setNotice("Microphone access unavailable or denied. Tap a card below.");
       endConversation();
@@ -331,6 +413,24 @@ export default function App() {
     endConversation();
     setNotice("");
     setShowBadges(false);
+    setStatus("SPEAKING");
+
+    // Trigger playback immediately inside the user tap so mobile browsers allow audio
+    const player = getPlayer();
+    player.src = `/audio/${serviceId}.mp3`;
+    player.currentTime = 0;
+    player.onended = () => setStatus("IDLE");
+    player.onerror = () => {
+      setNotice(
+        `Audio clip missing (/audio/${serviceId}.mp3). Run "node backend/generate-audio.js".`,
+      );
+      setShowBadges(true);
+      setStatus("IDLE");
+    };
+    player.play().catch(() => {
+      setShowBadges(true);
+      setStatus("IDLE");
+    });
 
     try {
       const res = await fetch(`/api/service/${serviceId}`);
@@ -356,21 +456,6 @@ export default function App() {
         setMessages((prev) => [...prev, ...fallbackTurns]);
       }
 
-      setStatus("SPEAKING");
-      const audio = new Audio(`/audio/${serviceId}.mp3`);
-      audioRef.current = audio;
-      audio.onended = () => setStatus("IDLE");
-      audio.onerror = () => {
-        setNotice(
-          `Audio clip missing (/audio/${serviceId}.mp3). Run "node backend/generate-audio.js".`,
-        );
-        setShowBadges(true);
-        setStatus("IDLE");
-      };
-      audio.play().catch(() => {
-        setShowBadges(true);
-        setStatus("IDLE");
-      });
       setTimeout(() => setShowBadges(true), 800);
     } catch {
       setNotice("Could not load service rules.");
@@ -461,7 +546,7 @@ export default function App() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-    URL.revokeObjectURL(url);
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
   function clearConversation() {
