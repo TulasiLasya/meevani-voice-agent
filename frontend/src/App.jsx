@@ -5,7 +5,7 @@ const FALLBACK_CARDS = [
   { id: "aadhaar_address", label: "Aadhaar Address Update" },
   { id: "income_cert", label: "Income Certificate" },
   { id: "caste_cert", label: "Caste Certificate" },
-  { id: "ration_add", label: "Ration Card Member Add" },
+  { id: "ration_add", label: "Ration Card Member Add" }
 ];
 
 const SAMPLE_QUERIES = [
@@ -13,7 +13,7 @@ const SAMPLE_QUERIES = [
   "Current bill tho aadhaar",
   "Income certificate scholarship",
   "Caste certificate TC ledu",
-  "Ration card lo peru add cheyali",
+  "Ration card lo peru add cheyali"
 ];
 
 export default function App() {
@@ -56,7 +56,17 @@ export default function App() {
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const recorder = new MediaRecorder(stream, { mimeType: "audio/webm" });
+      const preferredMime = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/ogg;codecs=opus",
+        "audio/ogg"
+      ].find((type) => MediaRecorder.isTypeSupported(type));
+
+      const recorder = preferredMime
+        ? new MediaRecorder(stream, { mimeType: preferredMime })
+        : new MediaRecorder(stream);
+
       chunksRef.current = [];
 
       recorder.ondataavailable = (e) => {
@@ -65,15 +75,22 @@ export default function App() {
 
       recorder.onstop = async () => {
         stream.getTracks().forEach((track) => track.stop());
-        const audioBlob = new Blob(chunksRef.current, { type: "audio/webm" });
+
+        const actualType = recorder.mimeType || preferredMime || "audio/webm";
+        const ext = actualType.includes("ogg") ? "ogg" : "webm";
+        const audioBlob = new Blob(chunksRef.current, { type: actualType });
+
+        if (audioBlob.size === 0) {
+          setNotice("No audio captured. Speak for 2–3 seconds before clicking Stop.");
+          setStatus("IDLE");
+          return;
+        }
+
         const formData = new FormData();
-        formData.append("audio", audioBlob, "query.webm");
+        formData.append("audio", audioBlob, `query.${ext}`);
 
         try {
-          const res = await fetch("/api/voice", {
-            method: "POST",
-            body: formData,
-          });
+          const res = await fetch("/api/voice", { method: "POST", body: formData });
           const data = await res.json();
 
           if (data.keyMissing) {
@@ -94,9 +111,7 @@ export default function App() {
           // Live Mode: Play Sarvam TTS audio first, then animate badges
           if (data.audioBase64) {
             setStatus("SPEAKING");
-            const audio = new Audio(
-              "data:audio/wav;base64," + data.audioBase64,
-            );
+            const audio = new Audio("data:audio/wav;base64," + data.audioBase64);
             audioRef.current = audio;
             audio.onended = () => setStatus("IDLE");
             audio.onerror = () => {
@@ -137,13 +152,15 @@ export default function App() {
     try {
       const res = await fetch(`/api/service/${serviceId}`);
       const data = await res.json();
-      setService(data.service); // Zero-Key / Fallback Mode: Play pre-generated Sarvam MP3 setStatus("SPEAKING"); const audio = new Audio(`/audio/${serviceId}.mp3`);
+      setService(data.service);
+
+      // Zero-Key / Fallback Mode: Play pre-generated Sarvam MP3
+      setStatus("SPEAKING");
+      const audio = new Audio(`/audio/${serviceId}.mp3`);
       audioRef.current = audio;
       audio.onended = () => setStatus("IDLE");
       audio.onerror = () => {
-        setNotice(
-          `Audio clip missing (/audio/${serviceId}.mp3). Run "node backend/generate-audio.js".`,
-        );
+        setNotice(`Audio clip missing (/audio/${serviceId}.mp3). Run "node backend/generate-audio.js".`);
         setShowBadges(true);
         setStatus("IDLE");
       };
@@ -184,8 +201,7 @@ export default function App() {
 
       {!keyConfigured && (
         <div className="banner">
-          <strong>Zero-Key Mode:</strong> Server is running without an API key.
-          You can tap the quick sample queries or touch cards below to test.
+          <strong>Zero-Key Mode:</strong> Server is running without an API key. You can tap the quick sample queries or touch cards below to test.
         </div>
       )}
 
@@ -200,9 +216,7 @@ export default function App() {
           {status === "RECORDING" ? (
             <>
               <span>Stop</span>
-              <small style={{ fontSize: 11, fontWeight: "normal" }}>
-                Listening...
-              </small>
+              <small style={{ fontSize: 11, fontWeight: "normal" }}>Listening...</small>
             </>
           ) : status === "PROCESSING" ? (
             <span>Analyzing...</span>
@@ -211,9 +225,7 @@ export default function App() {
           ) : (
             <>
               <span>Tap to Speak</span>
-              <small style={{ fontSize: 11, fontWeight: "normal" }}>
-                మాట్లాడండి
-              </small>
+              <small style={{ fontSize: 11, fontWeight: "normal" }}>మాట్లాడండి</small>
             </>
           )}
         </button>
@@ -224,11 +236,7 @@ export default function App() {
 
       <div className="pills-container">
         {SAMPLE_QUERIES.map((q, idx) => (
-          <button
-            key={idx}
-            className="pill-button"
-            onClick={() => simulateQuery(q)}
-          >
+          <button key={idx} className="pill-button" onClick={() => simulateQuery(q)}>
             "{q}"
           </button>
         ))}
@@ -244,12 +252,8 @@ export default function App() {
         <div className="service-card">
           <h2>{service.title}</h2>
           <div className="meta-row">
-            <span>
-              <strong>Desk:</strong> {service.counter}
-            </span>
-            <span>
-              <strong>Fee:</strong> {service.fee}
-            </span>
+            <span><strong>Desk:</strong> {service.counter}</span>
+            <span><strong>Fee:</strong> {service.fee}</span>
           </div>
 
           <div className="badge-list">
@@ -274,9 +278,7 @@ export default function App() {
       )}
 
       <div className="fallback-section">
-        <div className="fallback-title">
-          Noisy counter area? Tap to check prerequisites:
-        </div>
+        <div className="fallback-title">Noisy counter area? Tap to check prerequisites:</div>
         <div className="fallback-grid">
           {FALLBACK_CARDS.map((card) => (
             <button
