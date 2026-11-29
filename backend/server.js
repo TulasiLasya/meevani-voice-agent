@@ -12,6 +12,14 @@ const PORT = process.env.PORT || 3000;
 
 app.use(express.json());
 
+// Ordered failover chain for Gemini API (tries next on 503/429/5xx/timeout)
+const GEMINI_FALLBACK_MODELS = [
+  "gemini-3.5-flash-lite",
+  "gemini-3.1-flash-lite",
+  "gemini-3.6-flash",
+  "gemini-3.8-flash",
+];
+
 const SYSTEM_PROMPT = `You are MeeVani, an intelligent, warm, civic service voice assistant at an Andhra Pradesh / Telangana MeeSeva and Grama Sachivalayam counter.
 
 Verified service rules (ONLY use facts from this JSON for fees, timelines, and required documents—never invent rules):
@@ -42,7 +50,7 @@ Style & Safety Rules:
 - Keep replies to 2 to 3 short spoken sentences. Avoid markdown, bullets, or symbols.
 - For Telugu replies, write numbers in Telugu words (డెబ్భై ఐదు రూపాయలు, not 75).
 - Never ask for or repeat Aadhaar numbers, OTPs, or personal IDs.
-- Follow the provided JSON response schema strictly.`;
+- Output ONLY valid JSON matching: {"service_id": "aadhaar_address" | "income_cert" | "caste_cert" | "ration_add" | "officer_escalation" | "none", "language_code": "te-IN" | "en-IN", "reply_text": "your spoken reply", "end_session": false}`;
 
 const RESPONSE_SCHEMA = {
   type: "OBJECT",
@@ -67,6 +75,175 @@ const RESPONSE_SCHEMA = {
   },
   required: ["service_id", "language_code", "reply_text", "end_session"],
 };
+
+function parseLLMOutput(raw, fallbackMatched) {
+  if (!raw || !raw.trim()) return null;
+
+  try {
+    const jsonMatch = raw.match(/\{[\s\S]*\}/);
+    if (!jsonMatch) throw new Error("No JSON object found");
+    const parsed = JSON.parse(jsonMatch[0]);
+
+    const replyText = (parsed.reply_text || parsed.reply_te || "").trim();
+    if (!replyText) return null;
+
+    let matched = fallbackMatched;
+    if (parsed.service_id === null || parsed.service_id === "none") {
+      matched = null;
+    } else if (parsed.service_id === "officer_escalation") {
+      matched = rules.escalation;
+    } else if (parsed.service_id) {
+      matched =
+        (rules.services || []).find((s) => s.id === parsed.service_id) || null;
+    }
+
+    return {
+      replyText,
+      replyLang:
+        parsed.language_code === "en-IN" || parsed.language_code === "te-IN"
+          ? parsed.language_code
+          : /[\u0C00-\u0C7F]/.test(replyText)
+            ? "te-IN"
+            : "en-IN",
+      endSession:
+        typeof parsed.end_session === "boolean" ? parsed.end_session : false,
+      matched,
+    };
+  } catch {
+    // Strip stray JSON/fences so raw JSON is never spoken or shown
+    const safeText = raw
+      .replace(/\{[\s\S]*\}/g, "")
+      .replace(/```json|```/g, "")
+      .trim();
+    if (!safeText) return null;
+
+    return {
+      replyText: safeText,
+      replyLang: /[\u0C00-\u0C7F]/.test(safeText) ? "te-IN" : "en-IN",
+      endSession: false,
+      matched: fallbackMatched,
+    };
+  }
+}
+
+async function generateReplyWithFallback({
+  geminiKey,
+  sarvamKey,
+  history,
+  userPrompt,
+  fallbackMatched,
+}) {
+  // Tier 1: Try each Gemini model in order
+  if (geminiKey) {
+    const geminiContents = [
+      ...history.map((m) => ({
+        role: m.role === "assistant" ? "model" : "user",
+        parts: [{ text: m.content }],
+      })),
+      { role: "user", parts: [{ text: userPrompt }] },
+    ];
+
+    for (const model of GEMINI_FALLBACK_MODELS) {
+      try {
+        const llmRes = await fetch(
+          `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+          {
+            method: "POST",
+            headers: {
+              "Content-Type": "application/json",
+              "x-goog-api-key": geminiKey,
+            },
+            signal: AbortSignal.timeout(10000),
+            body: JSON.stringify({
+              systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
+              contents: geminiContents,
+              generationConfig: {
+                temperature: 0.3,
+                maxOutputTokens: 1024,
+                responseMimeType: "application/json",
+                responseSchema: RESPONSE_SCHEMA,
+              },
+            }),
+          },
+        );
+
+        if (llmRes.ok) {
+          const llmData = await llmRes.json();
+          const raw = llmData.candidates?.[0]?.content?.parts?.[0]?.text || "";
+          const parsed = parseLLMOutput(raw, fallbackMatched);
+          if (parsed) {
+            console.log(`LLM Success [${model}]:`, raw);
+            return parsed;
+          }
+          console.warn(
+            `Empty/unparseable response from ${model}, trying next model...`,
+          );
+          continue;
+        }
+
+        const errText = await llmRes.text();
+        console.warn(`Gemini [${model}] failed (${llmRes.status}):`, errText);
+
+        // Stop trying other Gemini models if the API key itself is invalid
+        if (llmRes.status === 401 || llmRes.status === 403) break;
+      } catch (err) {
+        console.warn(
+          `Gemini [${model}] request error (${err.message}), trying next model...`,
+        );
+      }
+    }
+  } else {
+    console.warn("GEMINI_API_KEY missing — falling back to Sarvam LLM.");
+  }
+
+  // Tier 2: Cross-provider fallback to Sarvam LLM
+  if (sarvamKey) {
+    try {
+      const sarvamRes = await fetch(
+        "https://api.sarvam.ai/v1/chat/completions",
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "api-subscription-key": sarvamKey,
+          },
+          signal: AbortSignal.timeout(10000),
+          body: JSON.stringify({
+            model: "sarvam-105b-conversations",
+            temperature: 0.3,
+            max_tokens: 400,
+            messages: [
+              { role: "system", content: SYSTEM_PROMPT },
+              ...history,
+              { role: "user", content: userPrompt },
+            ],
+          }),
+        },
+      );
+
+      if (sarvamRes.ok) {
+        const sarvamData = await sarvamRes.json();
+        const raw = sarvamData.choices?.[0]?.message?.content || "";
+        const parsed = parseLLMOutput(raw, fallbackMatched);
+        if (parsed) {
+          console.log("LLM Success [sarvam-105b-conversations fallback]:", raw);
+          return parsed;
+        }
+      } else {
+        console.warn(
+          "Sarvam LLM fallback error:",
+          sarvamRes.status,
+          await sarvamRes.text(),
+        );
+      }
+    } catch (err) {
+      console.warn("Sarvam LLM fallback request error:", err.message);
+    }
+  }
+
+  // Tier 3: Signal caller to use local NLP + rules.json fallback
+  return null;
+}
 
 async function synthesizeSpeech(apiKey, text, languageCode) {
   const ttsRes = await fetch("https://api.sarvam.ai/text-to-speech", {
@@ -127,7 +304,7 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
   }
 
   try {
-    // 1. Speech-to-Text (Sarvam Saaras v4 locked to te-IN + codemix)
+    // 1. Speech-to-Text (Sarvam Saaras v4 — no narrow keyterms bias)
     const mimeType = req.file.mimetype || "audio/webm";
     const ext = mimeType.includes("ogg") ? "ogg" : "webm";
     const formData = new FormData();
@@ -137,18 +314,6 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
     formData.append("model", "saaras:v4");
     formData.append("mode", "codemix");
     formData.append("language_code", "te-IN");
-    formData.append(
-      "keyterms",
-      JSON.stringify([
-        "MeeSeva",
-        "Grama Sachivalayam",
-        "Aadhaar",
-        "VRO",
-        "Rice Card",
-        "TC",
-        "Income Certificate",
-      ]),
-    );
 
     const sttRes = await fetch("https://api.sarvam.ai/speech-to-text", {
       method: "POST",
@@ -230,7 +395,7 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
       history = [];
     }
 
-    // 4. Intelligent Reasoning (Gemini 3.5 Flash-Lite with enforced responseSchema)
+    // 4. Intelligent Reasoning with Multi-Model Failover
     const geminiKey = process.env.GEMINI_API_KEY?.trim();
     const isTeluguInput = /[\u0C00-\u0C7F]/.test(transcript);
     let replyLang = isTeluguInput ? "te-IN" : "en-IN";
@@ -241,82 +406,24 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
         : "Sorry, I don't have full details on that right now. Please check with the helpdesk officer inside.";
     let endSession = false;
 
-    if (!geminiKey) {
-      console.warn("GEMINI_API_KEY is missing — using NLP rule fallback only.");
-    } else {
-      const userPrompt =
-        nlpResult.serviceId && nlpResult.confidence >= 2
-          ? `${transcript}\n[NLP Hint (optional, ignore if conversation context differs): service=${nlpResult.serviceId}]`
-          : transcript;
+    const userPrompt =
+      nlpResult.serviceId && nlpResult.confidence >= 2
+        ? `${transcript}\n[NLP Hint (optional, ignore if conversation context differs): service=${nlpResult.serviceId}]`
+        : transcript;
 
-      const geminiContents = [
-        ...history.map((m) => ({
-          role: m.role === "assistant" ? "model" : "user",
-          parts: [{ text: m.content }],
-        })),
-        { role: "user", parts: [{ text: userPrompt }] },
-      ];
+    const llmResult = await generateReplyWithFallback({
+      geminiKey,
+      sarvamKey: apiKey,
+      history,
+      userPrompt,
+      fallbackMatched: matched,
+    });
 
-      const llmRes = await fetch(
-        "https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:generateContent",
-        {
-          method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            "x-goog-api-key": geminiKey,
-          },
-          body: JSON.stringify({
-            systemInstruction: { parts: [{ text: SYSTEM_PROMPT }] },
-            contents: geminiContents,
-            generationConfig: {
-              temperature: 0.3,
-              maxOutputTokens: 1024,
-              responseMimeType: "application/json",
-              responseSchema: RESPONSE_SCHEMA,
-            },
-          }),
-        },
-      );
-
-      if (llmRes.ok) {
-        const llmData = await llmRes.json();
-        const raw = llmData.candidates?.[0]?.content?.parts?.[0]?.text || "";
-        console.log("Gemini Raw:", raw);
-
-        try {
-          const jsonMatch = raw.match(/\{[\s\S]*\}/);
-          if (!jsonMatch) throw new Error("No JSON object in Gemini response");
-          const parsed = JSON.parse(jsonMatch[0]);
-
-          if (parsed.reply_text) replyText = parsed.reply_text;
-          if (
-            parsed.language_code === "en-IN" ||
-            parsed.language_code === "te-IN"
-          ) {
-            replyLang = parsed.language_code;
-          }
-          if (typeof parsed.end_session === "boolean") {
-            endSession = parsed.end_session;
-          }
-
-          if (!parsed.service_id || parsed.service_id === "none") {
-            matched = null;
-          } else if (parsed.service_id === "officer_escalation") {
-            matched = rules.escalation;
-          } else {
-            const byId = (rules.services || []).find(
-              (s) => s.id === parsed.service_id,
-            );
-            matched = byId || null;
-          }
-        } catch (parseErr) {
-          console.error("Gemini JSON parse error:", parseErr);
-          const safeText = raw.replace(/\{[\s\S]*\}/g, "").trim();
-          if (safeText) replyText = safeText;
-        }
-      } else {
-        console.error("Gemini API error:", llmRes.status, await llmRes.text());
-      }
+    if (llmResult) {
+      replyText = llmResult.replyText;
+      replyLang = llmResult.replyLang;
+      endSession = llmResult.endSession;
+      matched = llmResult.matched;
     }
 
     // Never send Telugu script to TTS with en-IN

@@ -5,7 +5,7 @@ const FALLBACK_CARDS = [
   { id: "aadhaar_address", label: "Aadhaar Address Update" },
   { id: "income_cert", label: "Income Certificate" },
   { id: "caste_cert", label: "Caste Certificate" },
-  { id: "ration_add", label: "Ration Card Member Add" }
+  { id: "ration_add", label: "Ration Card Member Add" },
 ];
 
 const SAMPLE_QUERIES = [
@@ -13,16 +13,16 @@ const SAMPLE_QUERIES = [
   "Current bill tho aadhaar",
   "Income certificate scholarship",
   "Caste certificate TC ledu",
-  "Ration card lo peru add cheyali"
+  "Ration card lo peru add cheyali",
 ];
 
 export default function App() {
   const [keyConfigured, setKeyConfigured] = useState(true);
   const [conversationActive, setConversationActive] = useState(false);
   const [status, setStatus] = useState("IDLE"); // IDLE | GREETING | RECORDING | PROCESSING | SPEAKING
-  const [transcript, setTranscript] = useState("");
-  const [replyText, setReplyText] = useState("");
-  const [service, setService] = useState(null);
+  const [messages, setMessages] = useState([]); // Full live Q&A thread
+  const [service, setService] = useState(null); // Latest matched service card
+  const [discussedServices, setDiscussedServices] = useState([]); // All unique services noted in session
   const [showBadges, setShowBadges] = useState(false);
   const [notice, setNotice] = useState("");
 
@@ -44,6 +44,20 @@ export default function App() {
     return () => endConversation();
   }, []);
 
+  function getTimeLabel() {
+    return new Date().toLocaleTimeString([], {
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+  }
+
+  function recordService(svc) {
+    if (!svc || !svc.id) return;
+    setDiscussedServices((prev) =>
+      prev.some((item) => item.id === svc.id) ? prev : [...prev, svc],
+    );
+  }
+
   function cleanupAudioAndMic() {
     if (rafRef.current) {
       cancelAnimationFrame(rafRef.current);
@@ -57,6 +71,7 @@ export default function App() {
       recorderRef.current.onstop = null;
       recorderRef.current.stop();
     }
+    recorderRef.current = null;
     if (streamRef.current) {
       streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
@@ -76,7 +91,9 @@ export default function App() {
 
   function startConversation() {
     if (!keyConfigured) {
-      setNotice("Live conversation requires SARVAM_API_KEY. Use the sample queries or cards below.");
+      setNotice(
+        "Live conversation requires SARVAM_API_KEY. Use the sample queries or cards below.",
+      );
       return;
     }
 
@@ -84,9 +101,16 @@ export default function App() {
     activeRef.current = true;
     historyRef.current = [];
     setConversationActive(true);
-    setTranscript("");
-    setReplyText("నమస్కారం! నేను మీవాణి. Hello! I am MeeVani. You can ask me in Telugu or English.");
+    setMessages([
+      {
+        role: "assistant",
+        content:
+          "నమస్కారం! నేను మీవాణి. Hello! I am MeeVani. You can ask me about MeeSeva services in Telugu or English.",
+        time: getTimeLabel(),
+      },
+    ]);
     setService(null);
+    setDiscussedServices([]);
     setShowBadges(false);
     setNotice("");
     setStatus("GREETING");
@@ -115,7 +139,7 @@ export default function App() {
         "audio/webm;codecs=opus",
         "audio/webm",
         "audio/ogg;codecs=opus",
-        "audio/ogg"
+        "audio/ogg",
       ].find((type) => MediaRecorder.isTypeSupported(type));
 
       const recorder = preferredMime
@@ -127,8 +151,9 @@ export default function App() {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
 
-      // Auto-silence detection (1.8s pause after speaking)
-      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      // Auto-silence detection (~1.8s pause after speaking)
+      const AudioContextClass =
+        window.AudioContext || window.webkitAudioContext;
       const audioCtx = new AudioContextClass();
       audioCtxRef.current = audioCtx;
       const source = audioCtx.createMediaStreamSource(stream);
@@ -163,7 +188,9 @@ export default function App() {
           }
         } else if (Date.now() - startedAt > 10000) {
           endConversation();
-          setNotice("No voice detected. Tap Start Talk whenever you are ready.");
+          setNotice(
+            "No voice detected. Tap Start Talk whenever you are ready.",
+          );
           return;
         }
 
@@ -192,10 +219,16 @@ export default function App() {
         setStatus("PROCESSING");
         const formData = new FormData();
         formData.append("audio", audioBlob, `query.${ext}`);
-        formData.append("history", JSON.stringify(historyRef.current.slice(-6)));
+        formData.append(
+          "history",
+          JSON.stringify(historyRef.current.slice(-6)),
+        );
 
         try {
-          const res = await fetch("/api/voice", { method: "POST", body: formData });
+          const res = await fetch("/api/voice", {
+            method: "POST",
+            body: formData,
+          });
           const data = await res.json();
 
           if (!activeRef.current) return;
@@ -206,16 +239,41 @@ export default function App() {
             return;
           }
 
-          setTranscript(data.transcript || "");
-          setReplyText(data.replyText || "");
-          setService(data.service || null);
-          setShowBadges(false);
+          const now = getTimeLabel();
+          const newTurns = [];
+          if (data.transcript) {
+            newTurns.push({
+              role: "user",
+              content: data.transcript,
+              time: now,
+            });
+          }
+          if (data.replyText) {
+            newTurns.push({
+              role: "assistant",
+              content: data.replyText,
+              time: now,
+              serviceTitle: data.service?.title || null,
+            });
+          }
 
-          historyRef.current = [
-            ...historyRef.current.slice(-6),
-            { role: "user", content: data.transcript || "" },
-            { role: "assistant", content: data.replyText || "" }
-          ];
+          if (newTurns.length > 0) {
+            setMessages((prev) => [...prev, ...newTurns]);
+          }
+
+          if (data.transcript || data.replyText) {
+            historyRef.current = [
+              ...historyRef.current.slice(-6),
+              { role: "user", content: data.transcript || "" },
+              { role: "assistant", content: data.replyText || "" },
+            ];
+          }
+
+          if (data.service) {
+            setService(data.service);
+            recordService(data.service);
+            setShowBadges(false);
+          }
 
           const afterSpeech = () => {
             if (data.endSession || !activeRef.current) {
@@ -227,7 +285,9 @@ export default function App() {
 
           if (data.audioBase64) {
             setStatus("SPEAKING");
-            const audio = new Audio("data:audio/wav;base64," + data.audioBase64);
+            const audio = new Audio(
+              "data:audio/wav;base64," + data.audioBase64,
+            );
             audioRef.current = audio;
             audio.onended = afterSpeech;
             audio.onerror = afterSpeech;
@@ -270,21 +330,40 @@ export default function App() {
   async function selectService(serviceId, spokenText = "") {
     endConversation();
     setNotice("");
-    setTranscript(spokenText);
-    setReplyText("");
     setShowBadges(false);
 
     try {
       const res = await fetch(`/api/service/${serviceId}`);
       const data = await res.json();
-      setService(data.service);
+      const svc = data.service;
+      setService(svc);
+      recordService(svc);
+
+      const now = getTimeLabel();
+      const fallbackTurns = [];
+      if (spokenText) {
+        fallbackTurns.push({ role: "user", content: spokenText, time: now });
+      }
+      if (svc?.spoken_te) {
+        fallbackTurns.push({
+          role: "assistant",
+          content: svc.spoken_te,
+          time: now,
+          serviceTitle: svc.title,
+        });
+      }
+      if (fallbackTurns.length > 0) {
+        setMessages((prev) => [...prev, ...fallbackTurns]);
+      }
 
       setStatus("SPEAKING");
       const audio = new Audio(`/audio/${serviceId}.mp3`);
       audioRef.current = audio;
       audio.onended = () => setStatus("IDLE");
       audio.onerror = () => {
-        setNotice(`Audio clip missing (/audio/${serviceId}.mp3). Run "node backend/generate-audio.js".`);
+        setNotice(
+          `Audio clip missing (/audio/${serviceId}.mp3). Run "node backend/generate-audio.js".`,
+        );
         setShowBadges(true);
         setStatus("IDLE");
       };
@@ -314,6 +393,90 @@ export default function App() {
     }
   }
 
+  // Downloads all verified service checklists + full Q&A transcript as a UTF-8 .txt file
+  function downloadNotes() {
+    const lines = [];
+    const dateStr = new Date().toLocaleString();
+
+    lines.push("====================================================");
+    lines.push("  MeeVani — MeeSeva / Grama Sachivalayam Checklist  ");
+    lines.push("====================================================");
+    lines.push(`Generated: ${dateStr}`);
+    lines.push(
+      "Zero-PII Reminder: Never write or share OTPs or ID numbers publicly.",
+    );
+    lines.push("");
+
+    const servicesToSave =
+      discussedServices.length > 0
+        ? discussedServices
+        : service
+          ? [service]
+          : [];
+
+    if (servicesToSave.length > 0) {
+      lines.push("----------------------------------------------------");
+      lines.push("NECESSARY THINGS TO NOTE (VERIFIED CHECKLISTS)");
+      lines.push("----------------------------------------------------");
+
+      servicesToSave.forEach((svc, index) => {
+        lines.push(`${index + 1}. ${svc.title}`);
+        if (svc.counter) lines.push(`   Desk / Counter : ${svc.counter}`);
+        if (svc.fee) lines.push(`   Official Fee   : ${svc.fee}`);
+
+        if (svc.badges?.length) {
+          lines.push("   Important Rules:");
+          svc.badges.forEach((b) => lines.push(`     - ${b.text}`));
+        }
+
+        if (svc.acceptable_proofs?.length) {
+          lines.push("   Mandatory Original Proofs:");
+          svc.acceptable_proofs.forEach((p) => lines.push(`     [ ] ${p}`));
+        }
+        lines.push("");
+      });
+    }
+
+    if (messages.length > 0) {
+      lines.push("----------------------------------------------------");
+      lines.push("FULL CONVERSATION (Q&A)");
+      lines.push("----------------------------------------------------");
+      messages.forEach((m) => {
+        const speaker = m.role === "user" ? "Citizen" : "MeeVani";
+        const timeTag = m.time ? ` [${m.time}]` : "";
+        lines.push(`${speaker}${timeTag}: ${m.content}`);
+        lines.push("");
+      });
+    }
+
+    // Add UTF-8 BOM (\uFEFF) so Telugu renders cleanly on Windows & mobile viewers
+    const blob = new Blob(["\uFEFF" + lines.join("\n")], {
+      type: "text/plain;charset=utf-8",
+    });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    const stamp = new Date().toISOString().slice(0, 10);
+    link.href = url;
+    link.download = `MeeVani-Checklist-${stamp}.txt`;
+    document.body.appendChild(link);
+    link.click();
+    document.body.removeChild(link);
+    URL.revokeObjectURL(url);
+  }
+
+  function clearConversation() {
+    endConversation();
+    historyRef.current = [];
+    setMessages([]);
+    setService(null);
+    setDiscussedServices([]);
+    setShowBadges(false);
+    setNotice("");
+  }
+
+  const hasDownloadableContent =
+    messages.length > 0 || discussedServices.length > 0 || Boolean(service);
+
   return (
     <div className="container">
       <header>
@@ -325,7 +488,8 @@ export default function App() {
 
       {!keyConfigured && (
         <div className="banner">
-          <strong>Zero-Key Mode:</strong> Server is running without an API key. Tap the quick sample queries or touch cards below to test.
+          <strong>Zero-Key Mode:</strong> Server is running without an API key.
+          Tap the quick sample queries or touch cards below to test.
         </div>
       )}
 
@@ -334,7 +498,11 @@ export default function App() {
       <div className="mic-section">
         <button
           onClick={handleMainButtonClick}
-          disabled={status === "PROCESSING" || status === "GREETING" || status === "SPEAKING"}
+          disabled={
+            status === "PROCESSING" ||
+            status === "GREETING" ||
+            status === "SPEAKING"
+          }
           className={`mic-button ${status === "RECORDING" ? "recording" : ""}`}
         >
           {status === "GREETING" ? (
@@ -342,7 +510,9 @@ export default function App() {
           ) : status === "RECORDING" ? (
             <>
               <span>Listening...</span>
-              <small style={{ fontSize: 11, fontWeight: "normal" }}>Tap to Send</small>
+              <small style={{ fontSize: 11, fontWeight: "normal" }}>
+                Tap to Send
+              </small>
             </>
           ) : status === "PROCESSING" ? (
             <span>Thinking...</span>
@@ -351,7 +521,9 @@ export default function App() {
           ) : (
             <>
               <span>Start Talk</span>
-              <small style={{ fontSize: 11, fontWeight: "normal" }}>మాట్లాడండి</small>
+              <small style={{ fontSize: 11, fontWeight: "normal" }}>
+                మాట్లాడండి
+              </small>
             </>
           )}
         </button>
@@ -367,7 +539,7 @@ export default function App() {
                 background: "#fff",
                 color: "#ef4444",
                 fontWeight: 600,
-                cursor: "pointer"
+                cursor: "pointer",
               }}
             >
               End Conversation
@@ -382,30 +554,173 @@ export default function App() {
 
       <div className="pills-container">
         {SAMPLE_QUERIES.map((q, idx) => (
-          <button key={idx} className="pill-button" onClick={() => simulateQuery(q)}>
+          <button
+            key={idx}
+            className="pill-button"
+            onClick={() => simulateQuery(q)}
+          >
             "{q}"
           </button>
         ))}
       </div>
 
-      {transcript && (
-        <div className="transcript-box">
-          <strong>Citizen:</strong> {transcript}
+      {/* Action Bar: Download Checklist & Print */}
+      {hasDownloadableContent && (
+        <div
+          style={{
+            display: "flex",
+            flexWrap: "wrap",
+            gap: 8,
+            justifyContent: "space-between",
+            alignItems: "center",
+            margin: "16px 0 10px",
+          }}
+        >
+          <strong style={{ fontSize: 14, color: "#1e293b" }}>
+            Live Conversation ({messages.length})
+          </strong>
+          <div style={{ display: "flex", gap: 8, flexWrap: "wrap" }}>
+            <button
+              onClick={downloadNotes}
+              style={{
+                padding: "7px 14px",
+                borderRadius: 8,
+                border: "none",
+                background: "#16a34a",
+                color: "#fff",
+                fontWeight: 600,
+                fontSize: 13,
+                cursor: "pointer",
+              }}
+            >
+              ⬇ Download Notes (.txt)
+            </button>
+            <button
+              onClick={() => window.print()}
+              style={{
+                padding: "7px 12px",
+                borderRadius: 8,
+                border: "1px solid #cbd5e1",
+                background: "#fff",
+                color: "#334155",
+                fontWeight: 600,
+                fontSize: 13,
+                cursor: "pointer",
+              }}
+            >
+              🖨 Print / PDF
+            </button>
+            {!conversationActive && (
+              <button
+                onClick={clearConversation}
+                style={{
+                  padding: "7px 12px",
+                  borderRadius: 8,
+                  border: "1px solid #fecaca",
+                  background: "#fff",
+                  color: "#dc2626",
+                  fontWeight: 600,
+                  fontSize: 13,
+                  cursor: "pointer",
+                }}
+              >
+                Clear
+              </button>
+            )}
+          </div>
         </div>
       )}
 
-      {replyText && (
-        <div className="transcript-box" style={{ background: "#eef6ff", borderColor: "#bfdbfe" }}>
-          <strong>MeeVani:</strong> {replyText}
+      {/* Full Live Conversation History (Start to End) */}
+      {messages.length > 0 && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: 10,
+            marginBottom: 18,
+          }}
+        >
+          {messages.map((msg, idx) => {
+            const isBot = msg.role === "assistant";
+            return (
+              <div
+                key={idx}
+                className="transcript-box"
+                style={{
+                  margin: 0,
+                  background: isBot ? "#eef6ff" : "#f8fafc",
+                  borderColor: isBot ? "#bfdbfe" : "#e2e8f0",
+                  borderLeftWidth: 4,
+                  borderLeftColor: isBot ? "#2563eb" : "#475569",
+                }}
+              >
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    alignItems: "center",
+                    marginBottom: 4,
+                    fontSize: 12,
+                    color: "#64748b",
+                  }}
+                >
+                  <strong
+                    style={{
+                      color: isBot ? "#1d4ed8" : "#0f172a",
+                      fontSize: 13,
+                    }}
+                  >
+                    {isBot ? "MeeVani" : "Citizen"}
+                  </strong>
+                  <span>{msg.time}</span>
+                </div>
+                <div style={{ lineHeight: 1.5, color: "#0f172a" }}>
+                  {msg.content}
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
 
+      {/* Verified Service Checklist Card */}
       {service && showBadges && (
         <div className="service-card">
-          <h2>{service.title}</h2>
-          <div className="meta-row">
-            <span><strong>Desk:</strong> {service.counter}</span>
-            <span><strong>Fee:</strong> {service.fee}</span>
+          <div
+            style={{
+              display: "flex",
+              justifyContent: "space-between",
+              alignItems: "flex-start",
+              gap: 12,
+              flexWrap: "wrap",
+            }}
+          >
+            <h2 style={{ margin: 0 }}>{service.title}</h2>
+            <button
+              onClick={downloadNotes}
+              style={{
+                padding: "6px 12px",
+                borderRadius: 8,
+                border: "1px solid #16a34a",
+                background: "#f0fdf4",
+                color: "#15803d",
+                fontWeight: 600,
+                fontSize: 12,
+                cursor: "pointer",
+              }}
+            >
+              ⬇ Save Checklist
+            </button>
+          </div>
+
+          <div className="meta-row" style={{ marginTop: 10 }}>
+            <span>
+              <strong>Desk:</strong> {service.counter}
+            </span>
+            <span>
+              <strong>Fee:</strong> {service.fee}
+            </span>
           </div>
 
           <div className="badge-list">
@@ -430,7 +745,9 @@ export default function App() {
       )}
 
       <div className="fallback-section">
-        <div className="fallback-title">Noisy counter area? Tap to check prerequisites:</div>
+        <div className="fallback-title">
+          Noisy counter area? Tap to check prerequisites:
+        </div>
         <div className="fallback-grid">
           {FALLBACK_CARDS.map((card) => (
             <button
