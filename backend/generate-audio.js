@@ -19,7 +19,7 @@ async function generateClip(id, text, languageCode = "te-IN") {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "api-subscription-key": apiKey
+      "api-subscription-key": apiKey,
     },
     body: JSON.stringify({
       text,
@@ -28,8 +28,8 @@ async function generateClip(id, text, languageCode = "te-IN") {
       speaker: "priya",
       pace: 0.95,
       speech_sample_rate: 24000,
-      output_audio_codec: "mp3"
-    })
+      output_audio_codec: "mp3",
+    }),
   });
 
   const data = await res.json();
@@ -47,8 +47,8 @@ async function main() {
   // Bilingual instant greeting clip
   await generateClip(
     "greeting",
-    "నమస్కారం! నేను మీవాణి. Hello! I am MeeVani. You can ask me about MeeSeva services in Telugu or English.",
-    "te-IN"
+    "నమస్కారం! మీవాణికి స్వాగతం. మీసేవ సేవల గురించి మీకు ఎలా సహాయం చేయగలను? Feel free to ask in Telugu or English.",
+    "te-IN",
   );
 
   const items = [...(rules.services || []), rules.escalation].filter(Boolean);

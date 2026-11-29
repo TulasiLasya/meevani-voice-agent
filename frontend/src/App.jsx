@@ -105,7 +105,7 @@ export default function App() {
       {
         role: "assistant",
         content:
-          "నమస్కారం! నేను మీవాణి. Hello! I am MeeVani. You can ask me about MeeSeva services in Telugu or English.",
+          "నమస్కారం! మీవాణికి స్వాగతం. మీసేవ సేవల గురించి మీకు ఎలా సహాయం చేయగలను? Feel free to ask in Telugu or English.",
         time: getTimeLabel(),
       },
     ]);
