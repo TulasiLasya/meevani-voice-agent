@@ -18,44 +18,99 @@ const SAMPLE_QUERIES = [
 
 export default function App() {
   const [keyConfigured, setKeyConfigured] = useState(true);
-  const [status, setStatus] = useState("IDLE"); // IDLE | RECORDING | PROCESSING | SPEAKING
+  const [conversationActive, setConversationActive] = useState(false);
+  const [status, setStatus] = useState("IDLE"); // IDLE | GREETING | RECORDING | PROCESSING | SPEAKING
   const [transcript, setTranscript] = useState("");
+  const [replyText, setReplyText] = useState("");
   const [service, setService] = useState(null);
   const [showBadges, setShowBadges] = useState(false);
   const [notice, setNotice] = useState("");
 
+  const activeRef = useRef(false);
+  const historyRef = useRef([]);
   const recorderRef = useRef(null);
   const chunksRef = useRef([]);
   const audioRef = useRef(null);
+  const streamRef = useRef(null);
+  const audioCtxRef = useRef(null);
+  const rafRef = useRef(null);
 
   useEffect(() => {
     fetch("/api/status")
       .then((res) => res.json())
       .then((data) => setKeyConfigured(Boolean(data.keyConfigured)))
       .catch(() => setKeyConfigured(false));
+
+    return () => endConversation();
   }, []);
 
-  function stopCurrentAudio() {
+  function cleanupAudioAndMic() {
+    if (rafRef.current) {
+      cancelAnimationFrame(rafRef.current);
+      rafRef.current = null;
+    }
+    if (audioCtxRef.current) {
+      audioCtxRef.current.close().catch(() => {});
+      audioCtxRef.current = null;
+    }
+    if (recorderRef.current && recorderRef.current.state === "recording") {
+      recorderRef.current.onstop = null;
+      recorderRef.current.stop();
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current = null;
+    }
     if (audioRef.current) {
       audioRef.current.pause();
       audioRef.current = null;
     }
   }
 
-  async function toggleRecording() {
-    if (status === "RECORDING") {
-      recorderRef.current.stop();
-      setStatus("PROCESSING");
+  function endConversation() {
+    activeRef.current = false;
+    setConversationActive(false);
+    cleanupAudioAndMic();
+    setStatus("IDLE");
+  }
+
+  function startConversation() {
+    if (!keyConfigured) {
+      setNotice("Live conversation requires SARVAM_API_KEY. Use the sample queries or cards below.");
       return;
     }
 
-    stopCurrentAudio();
-    setNotice("");
+    cleanupAudioAndMic();
+    activeRef.current = true;
+    historyRef.current = [];
+    setConversationActive(true);
+    setTranscript("");
+    setReplyText("నమస్కారం! నేను మీవాణి. Hello! I am MeeVani. You can ask me in Telugu or English.");
     setService(null);
     setShowBadges(false);
+    setNotice("");
+    setStatus("GREETING");
+
+    const greeting = new Audio("/audio/greeting.mp3");
+    audioRef.current = greeting;
+    greeting.onended = () => {
+      if (activeRef.current) startListening();
+    };
+    greeting.onerror = () => {
+      if (activeRef.current) startListening();
+    };
+    greeting.play().catch(() => {
+      if (activeRef.current) startListening();
+    });
+  }
+
+  async function startListening() {
+    if (!activeRef.current) return;
 
     try {
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      streamRef.current = stream;
+
       const preferredMime = [
         "audio/webm;codecs=opus",
         "audio/webm",
@@ -68,85 +123,155 @@ export default function App() {
         : new MediaRecorder(stream);
 
       chunksRef.current = [];
-
       recorder.ondataavailable = (e) => {
         if (e.data.size > 0) chunksRef.current.push(e.data);
       };
 
+      // Auto-silence detection (1.8s pause after speaking)
+      const AudioContextClass = window.AudioContext || window.webkitAudioContext;
+      const audioCtx = new AudioContextClass();
+      audioCtxRef.current = audioCtx;
+      const source = audioCtx.createMediaStreamSource(stream);
+      const analyser = audioCtx.createAnalyser();
+      analyser.fftSize = 1024;
+      source.connect(analyser);
+
+      const dataArray = new Uint8Array(analyser.fftSize);
+      let hasSpoken = false;
+      let silenceStart = null;
+      const startedAt = Date.now();
+
+      function detectSilence() {
+        if (!activeRef.current || recorder.state !== "recording") return;
+
+        analyser.getByteTimeDomainData(dataArray);
+        let sum = 0;
+        for (let i = 0; i < dataArray.length; i++) {
+          const v = (dataArray[i] - 128) / 128;
+          sum += v * v;
+        }
+        const rms = Math.sqrt(sum / dataArray.length);
+
+        if (rms > 0.025) {
+          hasSpoken = true;
+          silenceStart = null;
+        } else if (hasSpoken) {
+          if (!silenceStart) silenceStart = Date.now();
+          if (Date.now() - silenceStart > 1800) {
+            stopListeningAndSend();
+            return;
+          }
+        } else if (Date.now() - startedAt > 10000) {
+          endConversation();
+          setNotice("No voice detected. Tap Start Talk whenever you are ready.");
+          return;
+        }
+
+        rafRef.current = requestAnimationFrame(detectSilence);
+      }
+
       recorder.onstop = async () => {
-        stream.getTracks().forEach((track) => track.stop());
+        if (rafRef.current) cancelAnimationFrame(rafRef.current);
+        if (audioCtxRef.current) audioCtxRef.current.close().catch(() => {});
+        if (streamRef.current) {
+          streamRef.current.getTracks().forEach((t) => t.stop());
+          streamRef.current = null;
+        }
+
+        if (!activeRef.current) return;
 
         const actualType = recorder.mimeType || preferredMime || "audio/webm";
         const ext = actualType.includes("ogg") ? "ogg" : "webm";
         const audioBlob = new Blob(chunksRef.current, { type: actualType });
 
-        if (audioBlob.size === 0) {
-          setNotice("No audio captured. Speak for 2–3 seconds before clicking Stop.");
-          setStatus("IDLE");
+        if (audioBlob.size < 1000) {
+          if (activeRef.current) startListening();
           return;
         }
 
+        setStatus("PROCESSING");
         const formData = new FormData();
         formData.append("audio", audioBlob, `query.${ext}`);
+        formData.append("history", JSON.stringify(historyRef.current.slice(-6)));
 
         try {
           const res = await fetch("/api/voice", { method: "POST", body: formData });
           const data = await res.json();
 
-          if (data.keyMissing) {
-            setNotice(data.message);
-            setStatus("IDLE");
-            return;
-          }
+          if (!activeRef.current) return;
 
-          if (!res.ok || data.error) {
-            setNotice(data.error || "Voice processing failed.");
-            setStatus("IDLE");
+          if (!res.ok || data.error || data.keyMissing) {
+            setNotice(data.error || data.message || "Voice processing failed.");
+            endConversation();
             return;
           }
 
           setTranscript(data.transcript || "");
-          setService(data.service);
+          setReplyText(data.replyText || "");
+          setService(data.service || null);
+          setShowBadges(false);
 
-          // Live Mode: Play Sarvam TTS audio first, then animate badges
+          historyRef.current = [
+            ...historyRef.current.slice(-6),
+            { role: "user", content: data.transcript || "" },
+            { role: "assistant", content: data.replyText || "" }
+          ];
+
+          const afterSpeech = () => {
+            if (data.endSession || !activeRef.current) {
+              endConversation();
+            } else {
+              startListening();
+            }
+          };
+
           if (data.audioBase64) {
             setStatus("SPEAKING");
             const audio = new Audio("data:audio/wav;base64," + data.audioBase64);
             audioRef.current = audio;
-            audio.onended = () => setStatus("IDLE");
-            audio.onerror = () => {
-              setNotice("Failed to play returned audio.");
-              setShowBadges(true);
-              setStatus("IDLE");
-            };
-            audio.play().catch(() => {
-              setShowBadges(true);
-              setStatus("IDLE");
-            });
-            setTimeout(() => setShowBadges(true), 800);
+            audio.onended = afterSpeech;
+            audio.onerror = afterSpeech;
+            audio.play().catch(afterSpeech);
+            if (data.service) setTimeout(() => setShowBadges(true), 800);
           } else {
-            setShowBadges(true);
-            setStatus("IDLE");
+            if (data.service) setShowBadges(true);
+            afterSpeech();
           }
         } catch {
           setNotice("Failed to communicate with voice server.");
-          setStatus("IDLE");
+          endConversation();
         }
       };
 
       recorderRef.current = recorder;
       recorder.start();
       setStatus("RECORDING");
+      rafRef.current = requestAnimationFrame(detectSilence);
     } catch {
       setNotice("Microphone access unavailable or denied. Tap a card below.");
-      setStatus("IDLE");
+      endConversation();
+    }
+  }
+
+  function stopListeningAndSend() {
+    if (recorderRef.current && recorderRef.current.state === "recording") {
+      recorderRef.current.stop();
+    }
+  }
+
+  function handleMainButtonClick() {
+    if (!conversationActive) {
+      startConversation();
+    } else if (status === "RECORDING") {
+      stopListeningAndSend();
     }
   }
 
   async function selectService(serviceId, spokenText = "") {
-    stopCurrentAudio();
+    endConversation();
     setNotice("");
     setTranscript(spokenText);
+    setReplyText("");
     setShowBadges(false);
 
     try {
@@ -154,7 +279,6 @@ export default function App() {
       const data = await res.json();
       setService(data.service);
 
-      // Zero-Key / Fallback Mode: Play pre-generated Sarvam MP3
       setStatus("SPEAKING");
       const audio = new Audio(`/audio/${serviceId}.mp3`);
       audioRef.current = audio;
@@ -201,7 +325,7 @@ export default function App() {
 
       {!keyConfigured && (
         <div className="banner">
-          <strong>Zero-Key Mode:</strong> Server is running without an API key. You can tap the quick sample queries or touch cards below to test.
+          <strong>Zero-Key Mode:</strong> Server is running without an API key. Tap the quick sample queries or touch cards below to test.
         </div>
       )}
 
@@ -209,26 +333,48 @@ export default function App() {
 
       <div className="mic-section">
         <button
-          onClick={toggleRecording}
-          disabled={status === "PROCESSING"}
+          onClick={handleMainButtonClick}
+          disabled={status === "PROCESSING" || status === "GREETING" || status === "SPEAKING"}
           className={`mic-button ${status === "RECORDING" ? "recording" : ""}`}
         >
-          {status === "RECORDING" ? (
+          {status === "GREETING" ? (
+            <span>Greeting...</span>
+          ) : status === "RECORDING" ? (
             <>
-              <span>Stop</span>
-              <small style={{ fontSize: 11, fontWeight: "normal" }}>Listening...</small>
+              <span>Listening...</span>
+              <small style={{ fontSize: 11, fontWeight: "normal" }}>Tap to Send</small>
             </>
           ) : status === "PROCESSING" ? (
-            <span>Analyzing...</span>
+            <span>Thinking...</span>
           ) : status === "SPEAKING" ? (
             <span>Speaking...</span>
           ) : (
             <>
-              <span>Tap to Speak</span>
+              <span>Start Talk</span>
               <small style={{ fontSize: 11, fontWeight: "normal" }}>మాట్లాడండి</small>
             </>
           )}
         </button>
+
+        {conversationActive && (
+          <div style={{ marginTop: 12 }}>
+            <button
+              onClick={endConversation}
+              style={{
+                padding: "8px 16px",
+                borderRadius: 20,
+                border: "1px solid #ef4444",
+                background: "#fff",
+                color: "#ef4444",
+                fontWeight: 600,
+                cursor: "pointer"
+              }}
+            >
+              End Conversation
+            </button>
+          </div>
+        )}
+
         <p className="mic-subtext">
           Zero-PII Safe: Never speak your ID numbers or OTPs out loud.
         </p>
@@ -244,7 +390,13 @@ export default function App() {
 
       {transcript && (
         <div className="transcript-box">
-          <strong>Citizen Spoke:</strong> {transcript}
+          <strong>Citizen:</strong> {transcript}
+        </div>
+      )}
+
+      {replyText && (
+        <div className="transcript-box" style={{ background: "#eef6ff", borderColor: "#bfdbfe" }}>
+          <strong>MeeVani:</strong> {replyText}
         </div>
       )}
 

@@ -3,19 +3,27 @@ const path = require("path");
 require("dotenv").config({ path: path.join(__dirname, "../.env") });
 
 const rules = require("./data/rules.json");
+
+const apiKey = process.env.SARVAM_API_KEY?.trim();
+if (!apiKey) {
+  console.error("Error: SARVAM_API_KEY is missing in .env");
+  process.exit(1);
+}
+
 const outDir = path.join(__dirname, "../frontend/public/audio");
 fs.mkdirSync(outDir, { recursive: true });
 
-async function generateClip(id, text) {
+async function generateClip(id, text, languageCode = "te-IN") {
+  console.log(`Generating ${id}.mp3...`);
   const res = await fetch("https://api.sarvam.ai/text-to-speech", {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
-      "api-subscription-key": process.env.SARVAM_API_KEY
+      "api-subscription-key": apiKey
     },
     body: JSON.stringify({
       text,
-      language_code: "te-IN",
+      language_code: languageCode,
       model: "bulbul:v3",
       speaker: "priya",
       pace: 0.95,
@@ -23,27 +31,33 @@ async function generateClip(id, text) {
       output_audio_codec: "mp3"
     })
   });
-  
+
   const data = await res.json();
-  if (!data.audios?.[0]) {
-    console.error(`Failed for ${id}:`, data);
+  if (!res.ok || !data.audios?.[0]) {
+    console.error(`Failed for ${id}:`, res.status, data);
     return;
   }
 
-  const buffer = Buffer.from(data.audios[0], "base64");
-  fs.writeFileSync(path.join(outDir, `${id}.mp3`), buffer);
-  console.log(`Saved frontend/public/audio/${id}.mp3`);
+  const audioBuffer = Buffer.from(data.audios[0], "base64");
+  fs.writeFileSync(path.join(outDir, `${id}.mp3`), audioBuffer);
+  console.log(`Saved ${id}.mp3`);
 }
 
 async function main() {
-  if (!process.env.SARVAM_API_KEY) {
-    console.error("Add SARVAM_API_KEY to your root .env file first.");
-    process.exit(1);
-  }
-  const items = [...rules.services, rules.escalation];
+  // Bilingual instant greeting clip
+  await generateClip(
+    "greeting",
+    "నమస్కారం! నేను మీవాణి. Hello! I am MeeVani. You can ask me about MeeSeva services in Telugu or English.",
+    "te-IN"
+  );
+
+  const items = [...(rules.services || []), rules.escalation].filter(Boolean);
   for (const item of items) {
-    await generateClip(item.id, item.spoken_te);
+    if (item.id && item.spoken_te) {
+      await generateClip(item.id, item.spoken_te, "te-IN");
+    }
   }
+  console.log("All audio clips generated.");
 }
 
-main();
+main().catch(console.error);
