@@ -2,7 +2,7 @@
 
 MeeVani is designed as a zero-install, QR-activated, voice-first bilingual civic assistant specifically for Andhra Pradesh and Telangana MeeSeva, e-Seva, Grama/Ward Sachivalayam, and Aadhaar Seva Kendra counters. Citizens speak naturally in Telugu, English, or Tenglish and get verified counter, fee, and document guidance without navigating portals or multi-page PDFs.
 
-This repository is a working end-to-end browser prototype covering four high-frequency services — Aadhaar address update, income certificate, integrated caste certificate, and ration/rice card member addition — to validate the voice pipeline. The full service catalog, QR activation, and kiosk features are planned for the hackathon and production rollout.
+This repository is a **working prototype (not the final product)** covering four core services — Aadhaar address update, income certificate, integrated caste certificate, and ration/rice card member addition — plus officer escalation. The final version will expand across the broader catalog of eligible services handled at these centers.
 
 Live Demo: https://meevani-voice-agent.onrender.com/
 
@@ -66,7 +66,7 @@ JSON { transcript, replyText, replyLang, service, audioBase64, endSession }
 Persistent <audio> player + verified checklist card + live Q&A thread
 ```
 
-The frontend sends `historyRef.current.slice(-6)` with each request, so the server receives the last 6 messages — up to 3 user/assistant turns — not 6 full turns.
+The frontend sends `historyRef.current.slice(-6)` with each request, so the server receives the last 6 messages (up to 3 user/assistant turns).
 
 **How the 3-tier failover works.** Tier 1 tries each Gemini model in order with a 10-second timeout. It moves to the next model on any non-OK response (except 401/403), a timeout, or an unparseable response, and stops early on 401/403 because the key itself is invalid. Tier 2 calls Sarvam's `sarvam-105b-conversations` chat endpoint. Tier 3 returns no LLM result, so `server.js` uses the local NLP match and `rules.json` (`spoken_te`) or a safe helpdesk fallback. Gemini replies are constrained to a JSON schema with `service_id`, `language_code`, `reply_text`, and `end_session`.
 
@@ -94,24 +94,10 @@ All rows below are derived from `backend/data/rules.json`.
 | Ration / Rice Card Member Addition | Grama / Ward Sachivalayam (AP) or MeeSeva Centre (TS) — Civil Supplies | ₹24 (AP) / ₹45 (TS) — 15 to 30 Working Days | New member must not be active on another ration / rice card. Aadhaar biometric eKYC is mandatory except for newborns. Spouse addition needs marriage proof and deletion from the parents' card first. |
 | Consult Helpdesk Officer / VRO (`officer_escalation`) | Grama Sachivalayam Helpdesk / MRO Office | Varies by Department | For unsupported or complex services. Requires in-person verification; carry original Aadhaar, ration / rice card, and supporting records. |
 
-## Prototype vs. Full Product Roadmap
+## Prototype Scope & Future Expansion
 
-The current prototype implements the four services above end to end. Adding new services only requires extending the verified rules/knowledge layer — no model retraining. That means adding verified entries to `backend/data/rules.json` and matching intent terms to `backend/nlp.js`; audio clips and touch cards are optional extras.
-
-**Planned AP & Telangana Service Expansion**
-- Birth & Death Certificates
-- Social Security Pensions (old-age / widow / disability)
-- Voter ID (EPIC)
-- Land & Revenue Records (Adangal/Pahani, 1B, Land Mutation, EC)
-- Residence / EWS / Family Member Certificates
-- Marriage Registration
-
-**Planned Hackathon & Production Upgrades**
-- Guided branching clarifications (e.g., own-document vs. Head of Family flow) and explicit low-confidence confirmation prompts.
-- One-tap WhatsApp checklist sharing and a downloadable visual verification slip, extending the current `.txt` and Print/PDF exports.
-- Enhanced noisy-counter WebRTC audio suppression and spoken noisy-environment fallback prompts.
-- A scalable verified knowledge base synced with official AP/Telangana Government Orders (GOs), plus per-IP rate limiting, TTS audio caching, and a text-chat fallback for cost resilience.
-- Additional AP/Telangana language support (such as Urdu alongside Telugu and English).
+- **Service Expansion:** This prototype validates the architecture with four high-frequency services. Because service rules are decoupled into `backend/data/rules.json`, the final version will expand to cover the broader range of eligible services offered by MeeSeva, e-Seva, Grama/Ward Sachivalayam, and Aadhaar centers without retraining the voice models.
+- **Remaining UX Polish:** Entry-gate QR poster rollout, guided clarification/confirmation prompts, one-tap WhatsApp checklist sharing, and enhanced noisy-counter audio handling.
 
 ---
 
@@ -129,6 +115,7 @@ The current prototype implements the four services above end to end. Adding new 
 ```text
 meevani-voice-agent/
 ├── README.md
+├── .env.example
 ├── Dockerfile
 ├── docker-compose.yml
 ├── .dockerignore
@@ -264,8 +251,6 @@ The greeting string is defined in `backend/generate-audio.js` and is also mirror
 6. Keep `frontend/public/audio/*.mp3` committed. The Docker build copies `frontend/public/` into `frontend/dist/`, so the offline clips ship with the image.
 7. `GET /api/status` is a simple health check that reports whether the Sarvam key is configured.
 
-The `EXPOSE 3000` line in the `Dockerfile` is metadata only; on Render, Express binds to the injected `PORT`.
-
 ---
 
 ## Expected Impact & Risk Mitigation
@@ -289,7 +274,7 @@ The `EXPOSE 3000` line in the `Dockerfile` is metadata only; on Render, Express 
 ## Privacy & Safety Design
 
 - **RAM-only audio:** `server.js` configures Multer with `multer.memoryStorage()`, so uploaded audio stays in memory for the request and is not written to disk by the app.
-- **No database or audio persistence:** There is no database, no server-side session store, and no user audio files are saved. Conversation history lives in browser memory (`historyRef`); `historyRef.current.slice(-6)` sends the last 6 messages (up to 3 user/assistant turns), not 6 full turns.
+- **No database or audio persistence:** There is no database, no server-side session store, and no user audio files are saved. Conversation history lives in browser memory (`historyRef`); `historyRef.current.slice(-6)` sends the last 6 messages (up to 3 user/assistant turns).
 - **Prompt-level Zero-PII rules:** The system prompt instructs the model never to ask for or repeat Aadhaar numbers, OTPs, or personal IDs. The UI warns citizens not to speak ID numbers or OTPs, and the downloaded checklist includes the same reminder.
 - **Client-side exports only:** The `.txt` checklist and Print/PDF output are generated in the browser; nothing is uploaded to a storage service.
 - **Third-party processing:** Audio is sent to Sarvam for STT/TTS, and text is sent to Gemini or Sarvam for LLM replies. Treat those providers' data policies as part of your deployment.
