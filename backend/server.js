@@ -16,9 +16,10 @@ const SYSTEM_PROMPT = `You are MeeVani, an intelligent, warm, civic service voic
 Verified service rules (ONLY use facts from this JSON for fees, timelines, and required documents—never invent rules):
 ${JSON.stringify(rules)}
 
-Language Matching Rule:
-- If the citizen speaks in full English, reply in clear, polite, natural Indian English and set "language_code": "en-IN".
-- If the citizen speaks in Telugu or Tenglish (code-mixed Telugu + English like "Aadhaar lo address marchali"), reply in natural spoken Telugu (Telugu script) and set "language_code": "te-IN".
+Language Matching Rule (STRICT):
+- ALWAYS match the language of the citizen's LATEST message, even if earlier messages in the conversation were in another language.
+- If the LATEST message is in full English (e.g., "Actually, I want to update Aadhaar address"), you MUST reply in clear Indian English and set "language_code": "en-IN".
+- If the LATEST message is in Telugu or Tenglish (e.g., "Aadhaar lo address marchali"), reply in natural spoken Telugu (Telugu script) and set "language_code": "te-IN".
 
 How to handle every type of question intelligently:
 1. Supported civic services (Aadhaar address update, Income Certificate, Caste Certificate, Ration/Rice Card member addition):
@@ -40,6 +41,8 @@ Style & Safety Rules:
 - For Telugu replies, write numbers in Telugu words (డెబ్భై ఐదు రూపాయలు, not 75).
 - Never ask for or repeat Aadhaar numbers, OTPs, or personal IDs.
 - Reply ONLY with valid JSON:
+{"service_id": "aadhaar_address" | "income_cert" | "caste_cert" | "ration_add" | "officer_escalation" | null, "language_code": "te-IN" | "en-IN", "reply_text": "your spoken reply", "end_session": false}
+- Output ONLY a single raw JSON object starting with { and ending with }. Do NOT write any text before or after the JSON:
 {"service_id": "aadhaar_address" | "income_cert" | "caste_cert" | "ration_add" | "officer_escalation" | null, "language_code": "te-IN" | "en-IN", "reply_text": "your spoken reply", "end_session": false}`;
 
 function matchService(transcript = "") {
@@ -56,7 +59,9 @@ function matchService(transcript = "") {
 
 app.get("/api/status", (req, res) => {
   res.json({
-    keyConfigured: Boolean(process.env.SARVAM_API_KEY && process.env.SARVAM_API_KEY.trim())
+    keyConfigured: Boolean(
+      process.env.SARVAM_API_KEY && process.env.SARVAM_API_KEY.trim(),
+    ),
   });
 });
 
@@ -75,7 +80,8 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
   if (!apiKey) {
     return res.json({
       keyMissing: true,
-      message: "SARVAM_API_KEY is not configured. Use the sample queries or fallback cards below."
+      message:
+        "SARVAM_API_KEY is not configured. Use the sample queries or fallback cards below.",
     });
   }
 
@@ -102,21 +108,21 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
         "VRO",
         "Rice Card",
         "TC",
-        "Income Certificate"
-      ])
+        "Income Certificate",
+      ]),
     );
 
     const sttRes = await fetch("https://api.sarvam.ai/speech-to-text", {
       method: "POST",
       headers: { "api-subscription-key": apiKey },
-      body: formData
+      body: formData,
     });
     const sttData = await sttRes.json();
 
     if (!sttRes.ok) {
       console.error("Sarvam STT error:", sttRes.status, sttData);
       return res.status(502).json({
-        error: `STT Error (${sttRes.status}): ${sttData.error?.message || JSON.stringify(sttData)}`
+        error: `STT Error (${sttRes.status}): ${sttData.error?.message || JSON.stringify(sttData)}`,
       });
     }
 
@@ -145,7 +151,7 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "api-subscription-key": apiKey
+        "api-subscription-key": apiKey,
       },
       body: JSON.stringify({
         model: "sarvam-105b-conversations",
@@ -154,9 +160,9 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
         messages: [
           { role: "system", content: SYSTEM_PROMPT },
           ...history,
-          { role: "user", content: transcript }
-        ]
-      })
+          { role: "user", content: transcript },
+        ],
+      }),
     });
 
     if (llmRes.ok) {
@@ -165,13 +171,19 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
       console.log("LLM Raw:", raw);
 
       try {
-        const cleaned = raw.replace(/```json|```/g, "").trim();
-        const parsed = JSON.parse(cleaned);
+        // Extract the JSON object even if the model puts extra text before/after it
+        const jsonMatch = raw.match(/\{[\s\S]*\}/);
+        if (!jsonMatch) throw new Error("No JSON object found");
+
+        const parsed = JSON.parse(jsonMatch[0]);
 
         if (parsed.reply_text || parsed.reply_te) {
           replyText = parsed.reply_text || parsed.reply_te;
         }
-        if (parsed.language_code === "en-IN" || parsed.language_code === "te-IN") {
+        if (
+          parsed.language_code === "en-IN" ||
+          parsed.language_code === "te-IN"
+        ) {
           replyLang = parsed.language_code;
         }
         if (typeof parsed.end_session === "boolean") {
@@ -183,11 +195,18 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
         } else if (parsed.service_id === "officer_escalation") {
           matched = rules.escalation;
         } else if (parsed.service_id) {
-          const byId = (rules.services || []).find((s) => s.id === parsed.service_id);
+          const byId = (rules.services || []).find(
+            (s) => s.id === parsed.service_id,
+          );
           matched = byId || null;
         }
       } catch {
-        if (raw.trim()) replyText = raw.trim();
+        // Strip any stray JSON braces so raw JSON is never spoken or shown
+        const safeText = raw
+          .replace(/\{[\s\S]*\}/g, "")
+          .replace(/```json|```/g, "")
+          .trim();
+        if (safeText) replyText = safeText;
       }
     } else {
       console.error("Sarvam LLM error:", llmRes.status, await llmRes.text());
@@ -200,7 +219,7 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
-        "api-subscription-key": apiKey
+        "api-subscription-key": apiKey,
       },
       body: JSON.stringify({
         text: replyText,
@@ -208,15 +227,15 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
         model: "bulbul:v3",
         speaker: "priya",
         pace: 0.95,
-        speech_sample_rate: 24000
-      })
+        speech_sample_rate: 24000,
+      }),
     });
     const ttsData = await ttsRes.json();
 
     if (!ttsRes.ok) {
       console.error("Sarvam TTS error:", ttsRes.status, ttsData);
       return res.status(502).json({
-        error: `TTS Error (${ttsRes.status}): ${ttsData.error?.message || JSON.stringify(ttsData)}`
+        error: `TTS Error (${ttsRes.status}): ${ttsData.error?.message || JSON.stringify(ttsData)}`,
       });
     }
 
@@ -226,7 +245,7 @@ app.post("/api/voice", upload.single("audio"), async (req, res) => {
       replyLang,
       service: matched,
       endSession,
-      audioBase64: ttsData.audios ? ttsData.audios[0] : null
+      audioBase64: ttsData.audios ? ttsData.audios[0] : null,
     });
   } catch (err) {
     console.error("Voice pipeline error:", err);
