@@ -137,8 +137,6 @@ meevani-voice-agent/
     ├── .gitignore
     ├── README.md
     ├── public/
-    │   ├── favicon.svg
-    │   ├── icons.svg
     │   └── audio/
     │       ├── aadhaar_address.mp3
     │       ├── caste_cert.mp3
@@ -150,11 +148,7 @@ meevani-voice-agent/
         ├── App.jsx
         ├── App.css
         ├── main.jsx
-        ├── index.css
-        └── assets/
-            ├── hero.png
-            ├── react.svg
-            └── vite.svg
+        └── index.css
 ```
 
 ---
